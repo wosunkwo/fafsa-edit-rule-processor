@@ -17,7 +17,7 @@ structured report of what passed, what failed, and how to fix it.
 ## Build, test, run
 
 ```bash
-./mvnw clean verify     # compile, run all 127 tests, enforce the coverage gate
+./mvnw clean verify     # compile, run all 157 tests, enforce the coverage gate
 ./mvnw spring-boot:run  # start the service on http://localhost:8080
 ```
 
@@ -40,7 +40,7 @@ correctly over the wire. It needs Python 3 and nothing else.
 ./smoke-tests/run-api-tests.py    # terminal 2
 ```
 
-24 cases covering happy paths, boundaries, warnings, failures, malformed input, and batches. It
+27 cases covering happy paths, boundaries, warnings, failures, malformed input, and batches. It
 exits non-zero on any failure, so it can gate a pipeline. See
 [smoke-tests/README.md](smoke-tests/README.md) for options and how to add cases.
 
@@ -61,12 +61,17 @@ exits non-zero on any failure, so it can gate a pipeline. See
 
 Every rule's live configuration is available from `GET /api/v1/rules`.
 
-EDIT-008 is also an addition of mine, and it exists because running the service surfaced a
-fail-open: `dependencyStatus` and `maritalStatus` are the fields that gate the conditional edits,
-and no rule owned them, so omitting one silently switched off the rule it gated. See
-[DECISIONS.md §11](DECISIONS.md#11-edit-008-a-completeness-rule-rather-than-a-missing-severity).
+EDIT-008 is the eighth rule, beyond the seven specified. It enforces the payload the requirements
+already describe — student name, dependency status, marital status, and student income are listed
+as fields an application includes, and nothing was checking that they were answered. It exists
+because running the service surfaced a fail-open: `dependencyStatus` and `maritalStatus` gate the
+conditional edits, and with no rule owning them, omitting one silently switched off the rule it
+gated. See
+[DECISIONS.md §11](DECISIONS.md#11-edit-008-a-completeness-rule-rather-than-a-missing-severity),
+which also documents how to disable it.
 
-The `WARNING` conditions above are additions of mine, not requirements from the brief — see
+Of the `WARNING` conditions above, the age-over-120 check comes from the requirements' own example
+edits; the SSA-range and zero-parent-income warnings are mine. See
 [DECISIONS.md §5](DECISIONS.md#5-severity-three-levels-because-two-lose-real-information) for why
 they exist and why I would seek SME sign-off before doing this on a real project. The seven
 required rules themselves behave exactly as specified.
@@ -330,7 +335,7 @@ src/main/java/io/github/wosunkwo/fafsa/
 
 ## Testing
 
-127 tests at 100% line and branch coverage (the gate requires 90%).
+157 tests at 100% line and branch coverage (the gate requires 90%).
 
 - **Rule tests** — one class per rule, exercising boundaries, missing data, and severity tiers.
   `StudentAgeRule` uses a fixed `Clock`, so birthday-boundary assertions don't rot over time.
