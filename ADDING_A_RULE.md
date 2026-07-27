@@ -36,13 +36,13 @@ import org.springframework.stereotype.Component;
 
 import java.util.List;
 
-/** EDIT-008 — a student in college must be counted in their own household. */
+/** EDIT-009 — a student in college must be counted in their own household. */
 @Component
 public class StudentCountedInCollegeRule implements EditRule {
 
     @Override
     public String id() {
-        return "EDIT-008";
+        return "EDIT-009";
     }
 
     @Override
@@ -166,7 +166,7 @@ class StudentCountedInCollegeRuleTest {
     @Test
     @DisplayName("publishes its identity for the catalogue and configuration")
     void exposesMetadata() {
-        assertThat(rule.id()).isEqualTo("EDIT-008");
+        assertThat(rule.id()).isEqualTo("EDIT-009");
         assertThat(rule.description()).isNotBlank();
         assertThat(rule.defaultSeverity()).isEqualTo(Severity.ERROR);
     }
@@ -206,7 +206,7 @@ running service:
   "expect": {
     "status": 200,
     "overallStatus": "INVALID",
-    "violationRuleIds": ["EDIT-008"]
+    "violationRuleIds": ["EDIT-009"]
   }
 }
 ```
@@ -229,7 +229,7 @@ you need to:
 # src/main/resources/application.yml
 fafsa:
   rules:
-    EDIT-008:
+    EDIT-009:
       severity: WARNING   # roll out as advisory before enforcing it
       enabled: true
 ```
@@ -248,7 +248,7 @@ often it fires, then promote it to `ERROR` with a configuration change rather th
 The build compiles, runs every test, and enforces the coverage gate. Then confirm the rule is live:
 
 ```bash
-curl -s http://localhost:8080/api/v1/rules | grep EDIT-008
+curl -s http://localhost:8080/api/v1/rules | grep EDIT-009
 ```
 
 If it appears there, the engine is applying it. Nothing else was needed.

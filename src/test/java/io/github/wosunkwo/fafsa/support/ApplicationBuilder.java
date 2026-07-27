@@ -49,6 +49,12 @@ public final class ApplicationBuilder {
         return this;
     }
 
+    public ApplicationBuilder withStudentName(String firstName, String lastName) {
+        this.studentInfo = new StudentInfo(firstName, lastName,
+                studentInfo.ssn(), studentInfo.dateOfBirth());
+        return this;
+    }
+
     public ApplicationBuilder withSsn(String value) {
         this.studentInfo = new StudentInfo(studentInfo.firstName(), studentInfo.lastName(),
                 value, studentInfo.dateOfBirth());

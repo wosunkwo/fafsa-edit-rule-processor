@@ -460,6 +460,72 @@
         "violationRuleIds": ["EDIT-005", "EDIT-005"]
       }
     },
+    {
+      "name": "failure-omitted-dependency-status-cannot-suppress-edit-003",
+      "description": "Regression: an omitted gate field made EDIT-003 skip, so a student with no parent income came back VALID. The gate field is a violation in its own right now.",
+      "category": "failure",
+      "body": {
+        "applicationId": "FAIL-008",
+        "studentInfo": {
+          "firstName": "Jane",
+          "lastName": "Smith",
+          "ssn": "123456789",
+          "dateOfBirth": "2003-05-15"
+        },
+        "maritalStatus": "single",
+        "household": { "numberInHousehold": 4, "numberInCollege": 1 },
+        "income": { "studentIncome": 5000 },
+        "stateOfResidence": "CA"
+      },
+      "expect": {
+        "status": 200,
+        "overallStatus": "INVALID",
+        "violationRuleIds": ["EDIT-008"],
+        "ruleStatuses": { "EDIT-003": "SKIPPED", "EDIT-008": "FAILED" }
+      }
+    },
+    {
+      "name": "failure-omitted-marital-status-cannot-suppress-edit-007",
+      "description": "The same fail-open through the other gate field: no marital status meant EDIT-007 never asked for spouse details.",
+      "category": "failure",
+      "body": {
+        "applicationId": "FAIL-009",
+        "studentInfo": {
+          "firstName": "Jane",
+          "lastName": "Smith",
+          "ssn": "123456789",
+          "dateOfBirth": "2003-05-15"
+        },
+        "dependencyStatus": "independent",
+        "household": { "numberInHousehold": 4, "numberInCollege": 1 },
+        "income": { "studentIncome": 5000 },
+        "stateOfResidence": "CA"
+      },
+      "expect": {
+        "status": 200,
+        "overallStatus": "INVALID",
+        "violationRuleIds": ["EDIT-008"],
+        "ruleStatuses": { "EDIT-007": "SKIPPED", "EDIT-008": "FAILED" }
+      }
+    },
+    {
+      "name": "failure-missing-student-name-and-income",
+      "description": "The remaining fields EDIT-008 claimed: student names and student income had no owning rule, so omitting them was silent.",
+      "category": "failure",
+      "body": {
+        "applicationId": "FAIL-010",
+        "studentInfo": { "ssn": "123456789", "dateOfBirth": "2003-05-15" },
+        "dependencyStatus": "independent",
+        "maritalStatus": "single",
+        "household": { "numberInHousehold": 4, "numberInCollege": 1 },
+        "stateOfResidence": "CA"
+      },
+      "expect": {
+        "status": 200,
+        "overallStatus": "INVALID",
+        "violationRuleIds": ["EDIT-008", "EDIT-008", "EDIT-008"]
+      }
+    },
 
     {
       "name": "malformed-json-is-rejected",

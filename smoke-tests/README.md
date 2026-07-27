@@ -29,13 +29,15 @@ Exit code is `0` when all cases pass and `1` otherwise, so it can gate a pipelin
 
 ## Coverage
 
-24 cases across six categories:
+27 cases across six categories:
 
 - **happy** — the brief's valid sample; a married independent student
 - **edge** — 14th-birthday boundaries, college count equal to household size, lowercase input,
   US territories, zero income
 - **warning** — placeholder SSN, zero parent income, implausible age (all `VALID_WITH_WARNINGS`)
-- **failure** — the brief's invalid sample and all seven edits individually
+- **failure** — the brief's invalid sample, all eight edits individually, and three regressions
+  for the EDIT-008 fail-open: an omitted `dependencyStatus` or `maritalStatus` must not silently
+  suppress the conditional edit it gates
 - **malformed** — unreadable JSON, unknown enum, bad date format (all `400`)
 - **batch** — mixed outcomes in one call, empty batch rejection
 
@@ -52,7 +54,7 @@ Append to `test-cases.json`. Only the assertions you list are checked:
   "expect": {
     "status": 200,
     "overallStatus": "INVALID",
-    "violationRuleIds": ["EDIT-008"]
+    "violationRuleIds": ["EDIT-009"]
   }
 }
 ```

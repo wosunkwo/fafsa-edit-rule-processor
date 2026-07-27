@@ -63,7 +63,7 @@ diffable responses. Evaluation order carries no meaning.
 **Why.** Fail-fast would mean an applicant fixes one error, resubmits, and discovers the next —
 turning a single correction cycle into six. Real FAFSA processing returns all comment codes at
 once for exactly this reason. The cost is negligible: rules are in-memory predicates with no I/O,
-so running all seven costs no more than running one.
+so running all eight costs no more than running one.
 
 The same reasoning applies within a rule. EDIT-004 reports both a negative student income *and* a
 negative parent income rather than stopping at the first.
@@ -188,7 +188,7 @@ to `verify`).
 The layers are deliberately separate:
 
 - **Rule tests** treat each rule as a pure function — boundaries, missing data, severity tiers.
-- **Engine tests** use purpose-built *fake* rules, not the real seven. The engine's job is
+- **Engine tests** use purpose-built *fake* rules, not the real eight. The engine's job is
   orchestration, so testing it against real business rules would couple two concerns and make
   every rule change a potential engine-test failure.
 - **API tests** run the full Spring context against **the brief's own two sample payloads**,
@@ -202,9 +202,89 @@ including them would inflate the number without testing anything.
 
 ---
 
+## 11. EDIT-008: a completeness rule rather than a "missing" severity
+
+This one is a bug fix, and I am recording it because how it was found matters as much as the fix.
+
+**Why an eighth rule when the brief listed seven.** The brief specified seven edits and said "some
+ambiguity is intentional — use your best judgment and document your assumptions." Required-field
+presence is one of those intentional gaps: the brief defines what each field must *contain* without
+ever saying which fields must be *answered*. Two readings are available. The narrow one implements
+exactly seven edits and treats an unanswered question as nothing to report. The broader one says a
+validator whose job is to decide whether an application can be accepted cannot return `VALID` for
+an application that is missing answers it needs.
+
+I took the broader reading, for a reason that is specific rather than general: under the narrow
+reading the seven specified edits **do not hold**. EDIT-003 says parent income is required for a
+dependent student, but with no `dependencyStatus` supplied it never ran, so the requirement it
+states was not enforced. Declining to validate presence did not leave the seven rules intact — it
+quietly punched a hole in two of them. Adding EDIT-008 is what makes the specified edits mean what
+they say.
+
+Two things kept the judgment call narrow. It only claims fields **no specified rule already owns**,
+so it adds no opinion the brief did not already imply — nothing here invents a threshold or a
+business condition, unlike the `WARNING` conditions in §5 which genuinely do. And it is one
+`@Component`, disableable from `application.yml` with `fafsa.rules.EDIT-008.enabled=false`, so a
+reviewer who prefers the narrow reading can switch it off and get the original seven-rule behaviour
+back without touching code. That is the cheapest possible way to disagree with me.
+
+**On a real project** this is a question for the business owner, not the developer: "is a blank
+dependency status a rejection or a request for more information?" is policy, not engineering. I
+would ask. With no SME available and an explicit instruction to use judgment and document it, I
+made the call in the direction that fails safe and wrote down how to reverse it.
+
+**The bug.** Six of the seven original rules report their own missing field, so absence looked
+well covered. But two fields had no owner: `dependencyStatus` and `maritalStatus`. Those are
+exactly the fields the conditional edits gate on in `appliesTo`, so omitting one did not produce a
+violation — it made the rule it gated report `SKIPPED`:
+
+| Request | Before | After |
+|---|---|---|
+| `dependencyStatus: DEPENDENT`, no parent income | `INVALID` | `INVALID` |
+| `dependencyStatus` omitted, no parent income | **`VALID`** | `INVALID` |
+| `maritalStatus` omitted, no spouse info | **`VALID`** | `INVALID` |
+
+Dropping a single field was enough to make a materially incomplete application pass clean. That is
+a fail-open, and the wrong direction to fail when the output decides eligibility for federal aid.
+The comment in `DependentParentIncomeRule` — "an unstated dependency status is not this rule's
+problem to report" — was reasonable in isolation; it assumed some other rule owned the field, and
+none did. `income.studentIncome` and the student's first and last name were unowned for the same
+reason.
+
+**Why not a new severity level.** The obvious-looking fix is a `MISSING` severity. I rejected it:
+
+- Severity answers *how much does this matter*; "missing" answers *what kind of finding is this*.
+  Collapsing the two makes neither expressible.
+- A third value has no defined behaviour in the overall-status calculation — `VALID_WITH_MISSING`
+  would have to be invented alongside it.
+- It is redundant. A missing required field is already an `ERROR` and a missing advisory one a
+  `WARNING`, which is what the existing rules do.
+- It breaks the configuration story in §1, where severity is the dial an operator turns. Nobody
+  wants to downgrade an entire *category* to a warning.
+
+The gap was field **ownership**, not a missing severity, so the fix is a rule that owns the
+orphaned fields. It cost one `@Component` and no engine change, which is the extensibility claim in
+§1 being paid out on a real defect rather than a hypothetical one.
+
+**Scope boundaries.** EDIT-008 checks only fields no other rule owns — duplicating a check is how
+two rules come to disagree. Spouse details stay with EDIT-007, which already requires a married
+student's spouse first name, last name, and SSN. `applicationId` is deliberately *not* required,
+per Assumption 1: the submitting system assigns it for correlation, and the brief's own samples
+omit it, so requiring it would reject them.
+
+**Reporting shape.** Violations name the leaf field (`studentInfo.firstName`) even when the parent
+object is absent entirely, matching EDIT-001 through EDIT-003. An applicant needs to know which
+answer is missing, not which JSON object is.
+
+**Note on `SKIPPED`.** EDIT-003 still reports `SKIPPED` when dependency status is absent. That is
+correct and now safe: the reason it skipped is itself reported as a violation, so `SKIPPED` can no
+longer hide a rule that should have fired.
+
+---
+
 ## Alternatives considered
 
-Each of these is a legitimate tool that solves a problem this system does not have at seven
+Each of these is a legitimate tool that solves a problem this system does not have at eight
 independent rules.
 
 **Rule DSL / SpEL-backed config rules.** Rules as interpreted data
@@ -217,8 +297,8 @@ non-engineers needed to author new rules weekly.
 
 **Drools.** Red Hat's business rules engine — `.drl` rule language, Rete pattern matching, common
 in government and insurance Java. *Rejected:* a heavy dependency, a second language in code
-review, and its own tooling, for seven rules. Rete pays off when rules chain and re-fire against
-changing facts; these are seven pure functions over one immutable object, where a plain loop is
+review, and its own tooling, for eight rules. Rete pays off when rules chain and re-fire against
+changing facts; these are eight pure functions over one immutable object, where a plain loop is
 faster and more obvious. *Would revisit if:* the rule set reached the low hundreds with genuine
 interdependencies.
 
@@ -240,14 +320,18 @@ keystrokes on five-field objects. *Adopted where it pays:* a hand-written `Appli
    echoed into the report for correlation.
 2. **Missing business data is a finding, not a parse error.** Every domain field is nullable, so
    an applicant who omits their income gets an actionable message rather than an opaque `400`.
-3. **US territories count as valid states.** Their residents are eligible for federal aid; a
+3. **An unanswered required question is a violation, not silence.** The brief specifies what fields
+   must contain, not which must be answered; EDIT-008 fills that gap. Without it the specified
+   edits do not hold — an omitted `dependencyStatus` stopped EDIT-003 from ever running. Disableable
+   via `fafsa.rules.EDIT-008.enabled=false` for anyone who reads the brief more narrowly. See §11.
+4. **US territories count as valid states.** Their residents are eligible for federal aid; a
    50-state list would wrongly reject real applicants from Puerto Rico and Guam.
-4. **Casing and surrounding whitespace are not business errors.** `"ca"` is the same answer as
+5. **Casing and surrounding whitespace are not business errors.** `"ca"` is the same answer as
    `"CA"`, and `"married"` the same as `"MARRIED"`. Treating presentation as a violation generates
    noise that hides genuine problems.
-5. **Age is computed in UTC.** Sufficient here; a real deployment would pin the aid-year time zone,
+6. **Age is computed in UTC.** Sufficient here; a real deployment would pin the aid-year time zone,
    which is why the `Clock` is injected rather than read statically.
-6. **No persistence.** The brief asks for validation, not storage. Adding a database would mean
+7. **No persistence.** The brief asks for validation, not storage. Adding a database would mean
    schema, migrations, and transactions without serving a stated requirement.
 
 ---

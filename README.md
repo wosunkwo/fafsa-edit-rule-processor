@@ -57,8 +57,14 @@ exits non-zero on any failure, so it can gate a pipeline. See
 | EDIT-005 | Number in college cannot exceed number in household | `ERROR` |
 | EDIT-006 | State of residence must be a valid US state or territory | `ERROR` |
 | EDIT-007 | Spouse information is required when the student is married | `ERROR` |
+| EDIT-008 | Required application fields must be present | `ERROR` |
 
 Every rule's live configuration is available from `GET /api/v1/rules`.
+
+EDIT-008 is also an addition of mine, and it exists because running the service surfaced a
+fail-open: `dependencyStatus` and `maritalStatus` are the fields that gate the conditional edits,
+and no rule owned them, so omitting one silently switched off the rule it gated. See
+[DECISIONS.md §11](DECISIONS.md#11-edit-008-a-completeness-rule-rather-than-a-missing-severity).
 
 The `WARNING` conditions above are additions of mine, not requirements from the brief — see
 [DECISIONS.md §5](DECISIONS.md#5-severity-three-levels-because-two-lose-real-information) for why
@@ -127,7 +133,7 @@ curl -X POST http://localhost:8080/api/v1/applications/validate \
 }
 ```
 
-`ruleResults` is abbreviated above; the real response lists all seven. Note EDIT-007 reads
+`ruleResults` is abbreviated above; the real response lists all eight. Note EDIT-007 reads
 `SKIPPED`, not `PASSED` — the student is single, so the rule had no opinion rather than an
 opinion that was satisfied.
 
@@ -230,7 +236,7 @@ One file. No registration, no engine change:
 @Component
 public class MyNewRule implements EditRule {
 
-    @Override public String id() { return "EDIT-008"; }
+    @Override public String id() { return "EDIT-009"; }
     @Override public String description() { return "What this enforces"; }
     @Override public Severity defaultSeverity() { return Severity.ERROR; }
 
@@ -263,7 +269,7 @@ rules, severity tiers, testing, and rolling a new rule out as a warning before e
 src/main/java/io/github/wosunkwo/fafsa/
 ├── domain/     Immutable records for the application payload
 ├── engine/     EditRule contract, ValidationEngine, report types, RuleProperties
-├── rules/      The seven edits, one class each
+├── rules/      The eight edits, one class each
 ├── api/        Controller, rule catalogue, exception handling
 └── config/     Clock bean
 ```

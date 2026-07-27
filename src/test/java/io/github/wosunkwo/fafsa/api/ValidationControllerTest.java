@@ -69,6 +69,29 @@ class ValidationControllerTest {
             }
             """;
 
+    /**
+     * The brief's valid application with both gate fields removed, and parent income with them.
+     * Complete enough to pass every other edit, so any violation reported is EDIT-008's.
+     */
+    private static final String MISSING_GATE_FIELDS_APPLICATION = """
+            {
+              "studentInfo": {
+                "firstName": "Jane",
+                "lastName": "Smith",
+                "ssn": "123456789",
+                "dateOfBirth": "2003-05-15"
+              },
+              "household": {
+                "numberInHousehold": 4,
+                "numberInCollege": 1
+              },
+              "income": {
+                "studentIncome": 5000
+              },
+              "stateOfResidence": "CA"
+            }
+            """;
+
     @Autowired
     private MockMvc mockMvc;
 
@@ -81,7 +104,7 @@ class ValidationControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.overallStatus").value("VALID"))
                 .andExpect(jsonPath("$.violations", hasSize(0)))
-                .andExpect(jsonPath("$.summary.rulesEvaluated").value(7))
+                .andExpect(jsonPath("$.summary.rulesEvaluated").value(8))
                 .andExpect(jsonPath("$.summary.rulesFailed").value(0))
                 // EDIT-007 does not apply to a single student.
                 .andExpect(jsonPath("$.summary.rulesSkipped").value(1));
@@ -120,10 +143,30 @@ class ValidationControllerTest {
         mockMvc.perform(post("/api/v1/applications/validate")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(VALID_APPLICATION))
-                .andExpect(jsonPath("$.ruleResults", hasSize(7)))
+                .andExpect(jsonPath("$.ruleResults", hasSize(8)))
                 .andExpect(jsonPath("$.ruleResults[*].ruleId", containsInAnyOrder(
                         "EDIT-001", "EDIT-002", "EDIT-003", "EDIT-004", "EDIT-005", "EDIT-006",
-                        "EDIT-007")));
+                        "EDIT-007", "EDIT-008")));
+    }
+
+    /**
+     * Regression test for a fail-open found by exercising the running service: omitting
+     * {@code dependencyStatus} used to make EDIT-003 skip rather than fire, so an application with
+     * no parent income came back {@code VALID}. EDIT-008 now owns the gate field.
+     */
+    @Test
+    @DisplayName("an omitted gate field is a violation, not a silently skipped rule")
+    void omittedGateFieldCannotSuppressAConditionalRule() throws Exception {
+        mockMvc.perform(post("/api/v1/applications/validate")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(MISSING_GATE_FIELDS_APPLICATION))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.overallStatus").value("INVALID"))
+                .andExpect(jsonPath("$.violations[?(@.ruleId=='EDIT-008')].field",
+                        containsInAnyOrder("dependencyStatus", "maritalStatus")))
+                // EDIT-003 still skips, but the reason it skipped is now itself reported.
+                .andExpect(jsonPath("$.ruleResults[?(@.ruleId=='EDIT-003')].status")
+                        .value("SKIPPED"));
     }
 
     @Test
@@ -152,7 +195,7 @@ class ValidationControllerTest {
     void publishesRuleCatalogue() throws Exception {
         mockMvc.perform(get("/api/v1/rules"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$", hasSize(7)))
+                .andExpect(jsonPath("$", hasSize(8)))
                 .andExpect(jsonPath("$[0].id").value("EDIT-001"))
                 .andExpect(jsonPath("$[0].description").isNotEmpty())
                 .andExpect(jsonPath("$[0].severity").value("ERROR"))
