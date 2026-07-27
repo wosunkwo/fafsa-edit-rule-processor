@@ -49,16 +49,31 @@ class SsnFormatRuleTest {
 
     @ParameterizedTest
     @ValueSource(strings = {
-            "000000000",   // all zeroes, and an impossible area number
-            "111111111",   // repeated digit, a classic filler value
-            "666123456",   // area 666 is never issued
-            "900123456"    // area 900+ is reserved for taxpayer IDs
+            "000000000",   // area 000 is excluded from assignment
+            "666123456",   // area 666 is excluded
+            "900123456",   // area 900-999 is excluded
+            "999123456",   // upper end of the excluded area range
+            "123004567",   // group 00 is never assigned
+            "123450000"    // serial 0000 is never assigned
     })
-    @DisplayName("warns on nine digits the SSA would never issue, rather than rejecting outright")
-    void warnsOnImpossibleSsn(String ssn) {
-        assertThat(evaluate(ssn)).singleElement()
-                .extracting(Violation::severity)
-                .isEqualTo(Severity.WARNING);
+    @DisplayName("warns on nine digits in a range the SSA does not assign")
+    void warnsOnNeverAssignedSsn(String ssn) {
+        assertThat(evaluate(ssn)).singleElement().satisfies(v -> {
+            assertThat(v.severity()).isEqualTo(Severity.WARNING);
+            assertThat(v.message()).contains("does not assign");
+        });
+    }
+
+    @Test
+    @DisplayName("flags a repeated-digit SSN as a placeholder without claiming it is unissuable")
+    void warnsOnPlaceholderPattern() {
+        // 111-11-1111 is structurally assignable: area 111, group 11, serial 1111 are all
+        // legitimate. It is suspicious, not impossible, and the message must not overstate that.
+        assertThat(evaluate("111111111")).singleElement().satisfies(v -> {
+            assertThat(v.severity()).isEqualTo(Severity.WARNING);
+            assertThat(v.message()).contains("placeholder");
+            assertThat(v.message()).doesNotContain("does not assign");
+        });
     }
 
     @Test

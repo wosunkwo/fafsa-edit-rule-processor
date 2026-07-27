@@ -15,11 +15,27 @@ import java.util.regex.Pattern;
 /**
  * EDIT-002 — every supplied SSN must be nine digits.
  *
- * <p>Two tiers, because "not an SSN" and "not a plausible SSN" call for different responses. A
- * value that is not nine digits cannot be processed at all and is an ERROR. A value that is nine
- * digits but one the Social Security Administration never issues — area {@code 000}, {@code 666},
- * or {@code 900+}, or a single repeated digit — is usually a placeholder someone typed to get past
- * a form, so it is flagged for review rather than rejected outright.
+ * <p>Three tiers, because "not an SSN", "an SSN that cannot exist", and "an SSN that looks typed
+ * to get past a form" are different claims and deserve different messages.
+ *
+ * <ol>
+ *   <li><strong>ERROR</strong> — not nine digits. Cannot be processed at all.</li>
+ *   <li><strong>WARNING, never assigned</strong> — nine digits in a range the Social Security
+ *       Administration excludes from assignment.</li>
+ *   <li><strong>WARNING, suspicious pattern</strong> — a structurally assignable number that is a
+ *       well-known filler value, such as a single repeated digit.</li>
+ * </ol>
+ *
+ * <p>The exclusions in tier 2 are quoted from SSA's number randomization guidance: area numbers
+ * {@code 000}, {@code 666}, and {@code 900-999} are excluded from assignment, and randomization
+ * assigns neither group number {@code 00} nor serial number {@code 0000}.
+ * See <a href="https://www.ssa.gov/employer/randomization.html">SSA — SSN Randomization</a>.
+ *
+ * <p>Tier 3 is a heuristic, not a fact about issuance: {@code 111111111} decomposes into area
+ * {@code 111}, group {@code 11}, serial {@code 1111}, none of which are excluded, so it is a
+ * number SSA could legitimately have issued. It is flagged because it is overwhelmingly likely to
+ * be filler — which is why its message says "commonly used as a placeholder" and does not claim
+ * the number is unissuable.
  */
 @Component
 public class SsnFormatRule implements EditRule {
@@ -76,20 +92,34 @@ public class SsnFormatRule implements EditRule {
             return;
         }
 
-        if (isNeverIssued(ssn)) {
+        if (isNeverAssigned(ssn)) {
             violations.add(Violation.of(field,
-                    "The %s SSN is a valid length but is not a number the SSA issues"
+                    "The %s SSN is nine digits but falls in a range the SSA does not assign"
+                            .formatted(owner),
+                    "Confirm the %s SSN against the Social Security card".formatted(owner),
+                    Severity.WARNING));
+        } else if (REPEATED_DIGIT.matcher(ssn).matches()) {
+            violations.add(Violation.of(field,
+                    "The %s SSN is a single repeated digit, commonly used as a placeholder"
                             .formatted(owner),
                     "Confirm the %s SSN against the Social Security card".formatted(owner),
                     Severity.WARNING));
         }
     }
 
-    private boolean isNeverIssued(String ssn) {
+    /**
+     * Ranges the SSA excludes from assignment, so a number matching any of them cannot be a real
+     * SSN regardless of how plausible it looks.
+     */
+    private boolean isNeverAssigned(String ssn) {
         String area = ssn.substring(0, 3);
+        String group = ssn.substring(3, 5);
+        String serial = ssn.substring(5);
+
         return area.equals("000")
                 || area.equals("666")
-                || area.charAt(0) == '9'
-                || REPEATED_DIGIT.matcher(ssn).matches();
+                || area.charAt(0) == '9'   // 900-999
+                || group.equals("00")
+                || serial.equals("0000");
     }
 }
