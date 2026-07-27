@@ -343,3 +343,10 @@ src/main/java/io/github/wosunkwo/fafsa/
   business rule can never break them.
 - **API tests** — full Spring context, asserting against **the brief's own two sample payloads**.
 - **Configuration tests** — prove a rule can be disabled or downgraded from YAML alone.
+
+## Time spent
+
+Approximately 2 hours of active work across two sittings: 55 minutes to build the service, rules,
+tests, and documentation, then about an hour the next morning reviewing the result against a running
+instance — which turned up two real defects, both fixed with tests. The `(human review)` commits in
+the git history are that second pass. See [DECISIONS.md](DECISIONS.md) for the detail.

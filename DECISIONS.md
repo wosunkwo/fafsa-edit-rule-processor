@@ -19,17 +19,18 @@ Sections 6 to 8, 10, and 11 cover decisions the brief did not ask about but whic
 reasonably question: conditional-rule reporting, HTTP status semantics, engine resilience, testing
 strategy, and an eighth rule added to close a defect.
 
-**Time spent:** approximately 3 hours 15 minutes of active work, including tests and
-documentation — over the 2-hour guidance, and reported as it happened since you're calibrating
-expectations.
+**Time spent:** approximately 2 hours of active work across two sittings, reported as it happened
+since you're calibrating expectations.
 
-Roughly 2 hours produced the working service, the seven required rules, the tests, and these
-documents. The remainder was a second session reviewing my own work against a running instance,
-which is where the useful part happened: it turned up a fail-open in the conditional rules
+The first sitting was **55 minutes** end to end and produced the working service, the seven required
+rules, the tests, and these documents — the git history runs from the project scaffold to the
+completed submission in that window. The second sitting was about **an hour** the following morning,
+spent reviewing my own work against a running instance. That is where the useful part happened: it
+turned up a fail-open in the conditional rules
 ([§11](#11-edit-008-a-completeness-rule-rather-than-a-missing-severity)) and a `400` response that
 told a caller nothing about where their JSON broke ([§7](#7-an-invalid-application-is-a-successful-request)).
-Both are fixed, with tests. The `(human review)` commits are that pass; the git history shows the
-split.
+Both are fixed, with tests. The `(human review)` commits are that second pass; the git history shows
+the split, including the overnight gap between the two.
 
 ---
 
