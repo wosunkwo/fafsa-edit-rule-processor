@@ -68,11 +68,11 @@ public class ValidationController {
      */
     @GetMapping("/rules")
     public List<RuleSummary> rules() {
+        // The engine already holds its rules in id order.
         return engine.rules().stream()
                 .map(rule -> RuleSummary.from(rule,
                         properties.severityFor(rule.id(), rule.defaultSeverity()),
                         properties.isEnabled(rule.id())))
-                .sorted((a, b) -> a.id().compareTo(b.id()))
                 .toList();
     }
 }

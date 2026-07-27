@@ -5,6 +5,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
+import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
@@ -36,10 +37,14 @@ public class ValidationEngine {
     private final RuleProperties properties;
 
     public ValidationEngine(List<EditRule> rules, RuleProperties properties) {
-        this.rules = List.copyOf(rules);
+        // Sorted by id purely for presentation: results are stable and diffable across runs.
+        // Evaluation order carries no meaning — rules cannot observe one another.
+        this.rules = rules.stream()
+                .sorted(Comparator.comparing(EditRule::id))
+                .toList();
         this.properties = properties;
         log.info("Edit rule engine initialised with {} rule(s): {}",
-                this.rules.size(), this.rules.stream().map(EditRule::id).sorted().toList());
+                this.rules.size(), this.rules.stream().map(EditRule::id).toList());
     }
 
     /** The configured rules, for the catalogue endpoint. */

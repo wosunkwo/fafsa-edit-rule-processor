@@ -209,6 +209,19 @@ class ValidationEngineTest {
         }
 
         @Test
+        @DisplayName("reports rules in id order however they were discovered")
+        void resultsAreOrderedById() {
+            ValidationEngine engine = engineWith(List.of(
+                    new FakeRule("R3", Severity.ERROR),
+                    new FakeRule("R1", Severity.ERROR),
+                    new FakeRule("R2", Severity.ERROR)));
+
+            assertThat(engine.validate(ANY_APPLICATION).ruleResults())
+                    .extracting(RuleResult::ruleId)
+                    .containsExactly("R1", "R2", "R3");
+        }
+
+        @Test
         @DisplayName("produces the same verdict regardless of the order rules are registered in")
         void orderDoesNotMatter() {
             FakeRule a = new FakeRule("R1", Severity.ERROR, violation("a"));
