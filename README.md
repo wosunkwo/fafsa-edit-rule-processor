@@ -60,6 +60,11 @@ exits non-zero on any failure, so it can gate a pipeline. See
 
 Every rule's live configuration is available from `GET /api/v1/rules`.
 
+The `WARNING` conditions above are additions of mine, not requirements from the brief — see
+[DECISIONS.md §5](DECISIONS.md#5-severity-three-levels-because-two-lose-real-information) for why
+they exist and why I would seek SME sign-off before doing this on a real project. The seven
+required rules themselves behave exactly as specified.
+
 ---
 
 ## API

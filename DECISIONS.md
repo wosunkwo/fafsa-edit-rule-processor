@@ -105,6 +105,25 @@ Warnings also give operations a safety valve: an edit causing mass false rejecti
 downgraded to `WARNING` in configuration in seconds, rather than being switched off entirely and
 losing the signal.
 
+**Scope disclosure — these warning conditions are mine, not the brief's.** Three rules emit a
+`WARNING` for a condition the requirements never specified: an implausible age over 120
+(EDIT-001), an SSN the SSA would never issue (EDIT-002), and a dependent reporting exactly zero
+parent income (EDIT-003). The seven required rules themselves behave exactly as written — these
+warnings add information and never change a required verdict.
+
+I added them because the brief asked me to decide how violations are categorized, and a severity
+model in which every rule is `ERROR` answers that question with dead code: `WARNING`,
+`VALID_WITH_WARNINGS`, and the entire roll-up would be unreachable. Demonstrating a three-tier
+model requires something in the middle tier.
+
+**On a real project I would not do this.** Inventing validation conditions in financial-aid
+software — where a wrong edit means a real applicant is wrongly flagged or wrongly cleared — is
+not a developer's call to make alone. I would take these three to the project SMEs and business
+owners, get the thresholds and the severity assignments confirmed in writing, and implement only
+what came back signed off. Here, with no SME to consult and an explicit instruction to make and
+document my own judgment calls, I made them and am flagging them rather than leaving a reviewer
+to discover them.
+
 ---
 
 ## 6. Conditional rules: `SKIPPED` is not `PASSED`
