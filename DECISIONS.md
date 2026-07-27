@@ -1,9 +1,35 @@
 # Design Decisions
 
 Reasoning behind the FAFSA Edit Rule Processor: what I chose, what I traded away, and what would
-change my mind. The brief left several questions open on purpose; each is answered below.
+change my mind.
 
-**Time spent:** approximately 2 hours, including tests and documentation.
+The brief left seven questions open on purpose. Each has its own section:
+
+| Open question | Answered in |
+|---|---|
+| Rule representation — code, config, database, DSL? | [§1](#1-rule-representation-typed-java-rules-externalized-policy) |
+| Rule priority — do some run before others? does order matter? | [§2](#2-rule-priority-and-ordering-order-cannot-matter) |
+| Error handling — stop at first error or collect all? | [§3](#3-error-handling-collect-everything-never-stop-at-the-first-failure) |
+| Rule conflicts — what if rules contradict each other? | [§4](#4-rule-conflicts-prevented-structurally-not-resolved-at-runtime) |
+| Severity levels — how are violations categorized? | [§5](#5-severity-three-levels-because-two-lose-real-information) |
+| Performance — many rules against many applications | [§9](#9-performance) |
+| Extensibility — how easy is it to add a new rule? | [§12](#12-extensibility-a-new-rule-is-one-file-and-i-proved-it) |
+
+Sections 6 to 8, 10, and 11 cover decisions the brief did not ask about but which a reviewer will
+reasonably question: conditional-rule reporting, HTTP status semantics, engine resilience, testing
+strategy, and an eighth rule added to close a defect.
+
+**Time spent:** approximately 3 hours 15 minutes of active work, including tests and
+documentation — over the 2-hour guidance, and reported as it happened since you're calibrating
+expectations.
+
+Roughly 2 hours produced the working service, the seven required rules, the tests, and these
+documents. The remainder was a second session reviewing my own work against a running instance,
+which is where the useful part happened: it turned up a fail-open in the conditional rules
+([§11](#11-edit-008-a-completeness-rule-rather-than-a-missing-severity)) and a `400` response that
+told a caller nothing about where their JSON broke ([§7](#7-an-invalid-application-is-a-successful-request)).
+Both are fixed, with tests. The `(human review)` commits are that pass; the git history shows the
+split.
 
 ---
 
@@ -105,24 +131,32 @@ Warnings also give operations a safety valve: an edit causing mass false rejecti
 downgraded to `WARNING` in configuration in seconds, rather than being switched off entirely and
 losing the signal.
 
-**Scope disclosure — these warning conditions are mine, not the brief's.** Three rules emit a
-`WARNING` for a condition the requirements never specified: an implausible age over 120
-(EDIT-001), an SSN the SSA would never issue (EDIT-002), and a dependent reporting exactly zero
-parent income (EDIT-003). The seven required rules themselves behave exactly as written — these
-warnings add information and never change a required verdict.
+**Scope disclosure — where these warning conditions came from.** Three rules emit a `WARNING` for a
+condition that is not one of the seven required rules. They are not all equally my invention, and
+it's worth being precise:
+
+- **Age over 120 (EDIT-001)** comes from the brief. Its Background section gives *"Age must be
+  between 14 and 120"* as an example edit, while required rule 1 states only the lower bound. I
+  implemented the upper bound as a `WARNING` rather than an `ERROR` because an age over 120 is
+  legal but almost certainly a typo — worth a human's glance, not a rejection.
+- **An SSN the SSA would never issue (EDIT-002)** and **a dependent reporting exactly zero parent
+  income (EDIT-003)** are mine. The requirements mention neither.
+
+In all three cases the seven required rules themselves behave exactly as written — these warnings
+add information and never change a required verdict.
 
 I added them because the brief asked me to decide how violations are categorized, and a severity
 model in which every rule is `ERROR` answers that question with dead code: `WARNING`,
 `VALID_WITH_WARNINGS`, and the entire roll-up would be unreachable. Demonstrating a three-tier
 model requires something in the middle tier.
 
-**On a real project I would not do this.** Inventing validation conditions in financial-aid
-software — where a wrong edit means a real applicant is wrongly flagged or wrongly cleared — is
-not a developer's call to make alone. I would take these three to the project SMEs and business
-owners, get the thresholds and the severity assignments confirmed in writing, and implement only
-what came back signed off. Here, with no SME to consult and an explicit instruction to make and
-document my own judgment calls, I made them and am flagging them rather than leaving a reviewer
-to discover them.
+**On a real project I would not invent the latter two.** Choosing validation conditions in
+financial-aid software — where a wrong edit means a real applicant is wrongly flagged or wrongly
+cleared — is not a developer's call to make alone. I would take the SSA-range and zero-income
+conditions to the project SMEs and business owners, get the thresholds and severity assignments
+confirmed in writing, and implement only what came back signed off. Here, with no SME to consult
+and an explicit instruction to use judgment and document it, I made the call and am flagging it
+rather than leaving a reviewer to discover it.
 
 ---
 
@@ -229,32 +263,37 @@ including them would inflate the number without testing anything.
 
 This one is a bug fix, and I am recording it because how it was found matters as much as the fix.
 
-**Why an eighth rule when the brief listed seven.** The brief specified seven edits and said "some
-ambiguity is intentional — use your best judgment and document your assumptions." Required-field
-presence is one of those intentional gaps: the brief defines what each field must *contain* without
-ever saying which fields must be *answered*. Two readings are available. The narrow one implements
-exactly seven edits and treats an unanswered question as nothing to report. The broader one says a
-validator whose job is to decide whether an application can be accepted cannot return `VALID` for
-an application that is missing answers it needs.
+**Why an eighth rule when the brief listed seven.** Because the brief also specifies the *payload*,
+and nothing was checking it. Core Requirement 1 enumerates what an application includes:
 
-I took the broader reading, for a reason that is specific rather than general: under the narrow
-reading the seven specified edits **do not hold**. EDIT-003 says parent income is required for a
-dependent student, but with no `dependencyStatus` supplied it never ran, so the requirement it
-states was not enforced. Declining to validate presence did not leave the seven rules intact — it
-quietly punched a hole in two of them. Adding EDIT-008 is what makes the specified edits mean what
-they say.
+> Student info: name, DOB, SSN — Dependency status: dependent/independent — Marital status:
+> single/married — Spouse info: name, SSN **(if married)** — Household: number in household, number
+> in college — Income: student income, parent income **(if dependent)** — State: state of legal
+> residence
 
-Two things kept the judgment call narrow. It only claims fields **no specified rule already owns**,
-so it adds no opinion the brief did not already imply — nothing here invents a threshold or a
-business condition, unlike the `WARNING` conditions in §5 which genuinely do. And it is one
-`@Component`, disableable from `application.yml` with `fafsa.rules.EDIT-008.enabled=false`, so a
-reviewer who prefers the narrow reading can switch it off and get the original seven-rule behaviour
-back without touching code. That is the cheapest possible way to disagree with me.
+Read that list closely and it is already conditional where it means to be. Spouse info is marked
+*(if married)*; parent income is marked *(if dependent)*. Nothing else is. So the brief does say
+which fields an application must answer — the seven required rules simply do not all check it, and
+`dependencyStatus`, `maritalStatus`, the student's name, and student income ended up with no owner.
+EDIT-008 enforces the contract the brief already stated. It invents no threshold and no business
+condition, which is what separates it from the `WARNING` conditions in §5.
 
-**On a real project** this is a question for the business owner, not the developer: "is a blank
-dependency status a rejection or a request for more information?" is policy, not engineering. I
-would ask. With no SME available and an explicit instruction to use judgment and document it, I
-made the call in the direction that fails safe and wrote down how to reverse it.
+That the gap was worth closing is not a matter of taste: under the narrow reading **two of the seven
+required rules do not hold**. EDIT-003 states that parent income is required for a dependent
+student, but with no `dependencyStatus` supplied it never ran, so the requirement it states went
+unenforced. EDIT-007 failed the same way through `maritalStatus`. Declining to validate presence did
+not leave the seven rules intact — it quietly punched a hole in two of them.
+
+Where judgment did come in was the *response* to a missing field, and there the brief's closing
+instruction applies — "some ambiguity is intentional; use your best judgment and document your
+assumptions." A blank dependency status could reasonably be a rejection or a request for more
+information. I chose to fail safe and report it, because a validator that decides whether an
+application can be accepted should not return `VALID` for one that is missing answers it needs. On a
+real project that is a business owner's call, not a developer's, and I would ask.
+
+The disagreement is cheap to act on: EDIT-008 is one `@Component`, disableable with
+`fafsa.rules.EDIT-008.enabled=false`, which restores the original seven-rule behaviour exactly with
+no code change.
 
 **The bug.** Six of the seven original rules report their own missing field, so absence looked
 well covered. But two fields had no owner: `dependencyStatus` and `maritalStatus`. Those are
@@ -302,6 +341,46 @@ answer is missing, not which JSON object is.
 **Note on `SKIPPED`.** EDIT-003 still reports `SKIPPED` when dependency status is absent. That is
 correct and now safe: the reason it skipped is itself reported as a violation, so `SKIPPED` can no
 longer hide a rule that should have fired.
+
+---
+
+## 12. Extensibility: a new rule is one file, and I proved it
+
+**Decision.** Adding a rule means adding one `@Component` implementing `EditRule`. Nothing else is
+touched: no registry, no `switch`, no engine change, no configuration entry, no API change. Spring
+discovers it, the engine sorts it into place by id, and `GET /api/v1/rules` publishes it.
+
+**Why it works.** Three properties in combination, each load-bearing:
+
+- **Discovery, not registration** (§1). The engine takes `List<EditRule>` from the container, so the
+  set of rules is whatever is on the classpath. A registry would be a second place to edit and a
+  second place to forget.
+- **Order-independence** (§2). Rules are pure functions of the application and never read each
+  other's results, so a new rule cannot be inserted "in the wrong place" — there is no wrong place.
+- **Metadata on the rule itself.** `id()`, `description()`, and `defaultSeverity()` live on the
+  rule, so the catalogue API and the YAML configuration key come for free. Documentation cannot
+  drift from behaviour because it is generated from it.
+
+**Evidence rather than assertion.** Two independent checks, because "extensible" is the easiest
+claim in software to make and the least often tested:
+
+1. While building, I added a throwaway eighth rule as a single file, confirmed it appeared in
+   `GET /api/v1/rules` with nothing else modified, and removed it.
+2. EDIT-008 (§11) is the real thing: a genuine rule, added later, to fix a defect found after the
+   fact. It cost one production file plus its test. The only other edits were the ones any new rule
+   implies — documenting it and updating tests that assert the rule *count*.
+
+That second case is the honest measure, and it exposes the one seam that is not free: tests
+asserting "there are N rules" must be updated. I judged that acceptable, because those assertions
+are how the catalogue endpoint is pinned at all, and a count that silently drifts is worse than one
+that fails a test.
+
+**Walkthrough.** [ADDING_A_RULE.md](ADDING_A_RULE.md) works an example end to end — rule, tests,
+smoke case, and rolling it out as a `WARNING` before promoting it to `ERROR`.
+
+**What would change my mind.** If new *predicates* were authored weekly by non-engineers, one file
+plus a deploy is still too slow, and I would put a DSL behind this same interface — see §1 and
+Alternatives considered.
 
 ---
 
