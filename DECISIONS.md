@@ -150,6 +150,29 @@ client to parse error bodies just to distinguish "your data is wrong" from "your
 wrong", and makes HTTP error-rate monitoring useless — a spike in `4xx` would mean applicants are
 making ordinary mistakes rather than something being broken.
 
+**A `400` says where, never what.** The problem detail carries the line and column the parser
+stopped at, as RFC 9457 extension members:
+
+```json
+{ "title": "Malformed request body", "status": 400, "line": 13, "column": 27 }
+```
+
+This was added after a malformed body — one missing closing quote in a nested object — produced
+only "check that the JSON is well formed". That is not a usable answer for a 40-line payload; the
+caller is left bisecting their own request. Jackson knows the exact position, and the original
+handler discarded it.
+
+What it still refuses to return is Jackson's own message, because that message *quotes the text it
+choked on*, and in this service that text is applicant data — names and SSNs. Echoing it would put
+PII in the response body and from there into the caller's logs and any error-tracking service they
+use. A line and column describe the request's shape rather than its contents, which is what makes
+them safe to hand back. `ApiExceptionHandler` reads only `getLineNr()` and `getColumnNr()`, never
+`JsonLocation.toString()` or its content reference, both of which can embed a source snippet; a
+test asserts the response contains no body content, so the property is pinned rather than merely
+intended.
+
+Position is omitted rather than faked when Jackson reports none — a missing body has no line 0.
+
 ---
 
 ## 8. Resilience: one bad rule cannot fail an application

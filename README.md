@@ -94,6 +94,26 @@ service could not read at all — malformed JSON, an unparseable date, an unreco
 | Body is unparseable | `400` with an RFC 9457 problem detail |
 | Batch is empty or exceeds 1000 | `400` |
 
+A `400` for an unparseable body reports **where** the parser stopped, so a stray comma or an
+unterminated string is findable without bisecting the payload:
+
+```json
+{
+  "type": "about:blank",
+  "title": "Malformed request body",
+  "status": 400,
+  "detail": "The request body could not be parsed as a FAFSA application. Check that the JSON is well formed, dates use YYYY-MM-DD, and dependencyStatus and maritalStatus use the documented values. The parser stopped at line 13, column 27.",
+  "instance": "/api/v1/applications/validate",
+  "line": 13,
+  "column": 27
+}
+```
+
+It never reports **what** it was reading. Jackson's own message quotes the offending text, which
+here means names and SSNs, so it is logged and not returned — position describes the request's
+shape, not its contents. See
+[DECISIONS.md §7](DECISIONS.md#7-an-invalid-application-is-a-successful-request).
+
 ### Request fields
 
 The complete application payload. Every field is nullable at the API edge — absence is a
