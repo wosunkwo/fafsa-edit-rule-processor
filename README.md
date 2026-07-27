@@ -1,0 +1,256 @@
+# FAFSA Edit Rule Processor
+
+A service that applies validation rules ("edits") to FAFSA application data and returns a
+structured report of what passed, what failed, and how to fix it.
+
+Design decisions and their reasoning are in [DECISIONS.md](DECISIONS.md).
+
+---
+
+## Requirements
+
+- **JDK 21** (the only hard requirement — `java -version` should report 21 or later)
+- No Maven installation needed; the repository includes the Maven Wrapper
+
+## Build, test, run
+
+```bash
+./mvnw clean verify     # compile, run all 127 tests, enforce the coverage gate
+./mvnw spring-boot:run  # start the service on http://localhost:8080
+```
+
+`verify` fails the build if line **or** branch coverage drops below 90%. The HTML coverage report
+lands at `target/site/jacoco/index.html`.
+
+To run a single test class:
+
+```bash
+./mvnw test -Dtest=StudentAgeRuleTest
+```
+
+---
+
+## The rules
+
+| ID | Rule | Severity |
+|----|------|----------|
+| EDIT-001 | Student must be at least 14 years old | `ERROR` — plus `WARNING` if the age exceeds 120 |
+| EDIT-002 | SSN must be exactly 9 digits (student, and spouse when supplied) | `ERROR` — plus `WARNING` for numbers the SSA never issues |
+| EDIT-003 | Parent income is required when the student is dependent | `ERROR` — plus `WARNING` when reported as 0 |
+| EDIT-004 | Income amounts cannot be negative | `ERROR` |
+| EDIT-005 | Number in college cannot exceed number in household | `ERROR` |
+| EDIT-006 | State of residence must be a valid US state or territory | `ERROR` |
+| EDIT-007 | Spouse information is required when the student is married | `ERROR` |
+
+Every rule's live configuration is available from `GET /api/v1/rules`.
+
+---
+
+## API
+
+| Method | Path | Purpose |
+|--------|------|---------|
+| `POST` | `/api/v1/applications/validate` | Validate one application |
+| `POST` | `/api/v1/applications/validate/batch` | Validate up to 1000 applications |
+| `GET`  | `/api/v1/rules` | The active rule catalogue |
+| `GET`  | `/actuator/health` | Liveness |
+
+### Status codes
+
+**A failed validation is still `200 OK`.** The service was asked whether an application is valid
+and answered; the answer being "no" is not a request error. `400` is reserved for input the
+service could not read at all — malformed JSON, an unparseable date, an unrecognised enum.
+
+| Situation | Status |
+|-----------|--------|
+| Application validated (valid or invalid) | `200` |
+| Body is unparseable | `400` with an RFC 9457 problem detail |
+| Batch is empty or exceeds 1000 | `400` |
+
+### Validate a valid application
+
+```bash
+curl -X POST http://localhost:8080/api/v1/applications/validate \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "studentInfo": {
+      "firstName": "Jane", "lastName": "Smith",
+      "ssn": "123456789", "dateOfBirth": "2003-05-15"
+    },
+    "dependencyStatus": "dependent",
+    "maritalStatus": "single",
+    "household": { "numberInHousehold": 4, "numberInCollege": 1 },
+    "income": { "studentIncome": 5000, "parentIncome": 65000 },
+    "stateOfResidence": "CA"
+  }'
+```
+
+```json
+{
+  "applicationId": null,
+  "overallStatus": "VALID",
+  "summary": {
+    "rulesEvaluated": 7,
+    "rulesPassed": 6,
+    "rulesFailed": 0,
+    "rulesSkipped": 1,
+    "violationsBySeverity": {}
+  },
+  "ruleResults": [
+    { "ruleId": "EDIT-001", "description": "Student must be at least 14 years old",
+      "status": "PASSED", "violations": [] },
+    { "ruleId": "EDIT-007", "description": "Spouse information is required when the student is married",
+      "status": "SKIPPED", "violations": [] }
+  ],
+  "violations": []
+}
+```
+
+`ruleResults` is abbreviated above; the real response lists all seven. Note EDIT-007 reads
+`SKIPPED`, not `PASSED` — the student is single, so the rule had no opinion rather than an
+opinion that was satisfied.
+
+### Validate an invalid application
+
+```bash
+curl -X POST http://localhost:8080/api/v1/applications/validate \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "studentInfo": {
+      "firstName": "John", "lastName": "Doe",
+      "ssn": "invalid", "dateOfBirth": "2015-01-01"
+    },
+    "dependencyStatus": "dependent",
+    "maritalStatus": "married",
+    "household": { "numberInHousehold": 2, "numberInCollege": 5 },
+    "income": { "studentIncome": -1000 },
+    "stateOfResidence": "XX"
+  }'
+```
+
+Returns `200` with `"overallStatus": "INVALID"` and all seven violations at once — never just the
+first:
+
+| Rule | Field | Message |
+|------|-------|---------|
+| EDIT-001 | `studentInfo.dateOfBirth` | Student is 11 years old; must be at least 14 |
+| EDIT-002 | `studentInfo.ssn` | The student SSN must be exactly 9 digits |
+| EDIT-003 | `income.parentIncome` | Parent income is required for a dependent student |
+| EDIT-004 | `income.studentIncome` | Student income cannot be negative (reported -1000) |
+| EDIT-005 | `household.numberInCollege` | Number in college (5) cannot exceed number in household (2) |
+| EDIT-006 | `stateOfResidence` | 'XX' is not a valid US state or territory code |
+| EDIT-007 | `spouseInfo` | Spouse information is required for a married student |
+
+Each violation carries a `ruleId`, `field`, `message`, `remediation`, and `severity`:
+
+```json
+{
+  "ruleId": "EDIT-005",
+  "field": "household.numberInCollege",
+  "message": "Number in college (5) cannot exceed number in household (2)",
+  "remediation": "Everyone counted in college must also be counted in the household",
+  "severity": "ERROR"
+}
+```
+
+### Batch
+
+```bash
+curl -X POST http://localhost:8080/api/v1/applications/validate/batch \
+  -H 'Content-Type: application/json' \
+  -d '[ {...}, {...} ]'
+```
+
+Returns one report per application, in request order.
+
+### The third outcome
+
+An application can also come back `VALID_WITH_WARNINGS` — accepted, but something merits a look:
+
+```json
+{
+  "applicationId": "A-2",
+  "overallStatus": "VALID_WITH_WARNINGS",
+  "violations": [{
+    "ruleId": "EDIT-002",
+    "severity": "WARNING",
+    "message": "The student SSN is a valid length but is not a number the SSA issues"
+  }]
+}
+```
+
+---
+
+## Configuring rules without changing code
+
+Rule *logic* is compiled Java. Rule *policy* — whether an edit is active and how hard it bites —
+is configuration, because those are the knobs that move during an aid year:
+
+```yaml
+fafsa:
+  rules:
+    EDIT-003:
+      severity: WARNING   # stop blocking on missing parent income
+    EDIT-006:
+      enabled: false      # suspend the state-code edit entirely
+```
+
+A disabled rule still appears in the response with status `DISABLED`, so the report stays a
+complete record of what was and wasn't applied. `GET /api/v1/rules` reflects the overrides, not
+the code defaults.
+
+---
+
+## Adding a rule
+
+One file. No registration, no engine change:
+
+```java
+@Component
+public class MyNewRule implements EditRule {
+
+    @Override public String id() { return "EDIT-008"; }
+    @Override public String description() { return "What this enforces"; }
+    @Override public Severity defaultSeverity() { return Severity.ERROR; }
+
+    // Optional: conditional rules only
+    @Override public boolean appliesTo(FafsaApplication application) {
+        return application.maritalStatus() == MaritalStatus.MARRIED;
+    }
+
+    @Override public List<Violation> evaluate(FafsaApplication application) {
+        if (somethingIsWrong(application)) {
+            return List.of(Violation.of("field.path", "What is wrong", "How to fix it"));
+        }
+        return List.of();
+    }
+}
+```
+
+Spring discovers it, the engine picks it up, and it appears in `GET /api/v1/rules` automatically.
+Implementations must be **stateless**, **null-tolerant** (any field may be absent), and must not
+depend on other rules' results — see the contract on `EditRule`.
+
+---
+
+## Project layout
+
+```
+src/main/java/io/github/wosunkwo/fafsa/
+├── domain/     Immutable records for the application payload
+├── engine/     EditRule contract, ValidationEngine, report types, RuleProperties
+├── rules/      The seven edits, one class each
+├── api/        Controller, rule catalogue, exception handling
+└── config/     Clock bean
+```
+
+## Testing
+
+127 tests at 100% line and branch coverage (the gate requires 90%).
+
+- **Rule tests** — one class per rule, exercising boundaries, missing data, and severity tiers.
+  `StudentAgeRule` uses a fixed `Clock`, so birthday-boundary assertions don't rot over time.
+- **Engine tests** — orchestration only, driven by purpose-built fake rules, so changing a
+  business rule can never break them.
+- **API tests** — full Spring context, asserting against **the brief's own two sample payloads**.
+- **Configuration tests** — prove a rule can be disabled or downgraded from YAML alone.
