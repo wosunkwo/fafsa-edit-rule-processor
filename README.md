@@ -94,6 +94,40 @@ service could not read at all — malformed JSON, an unparseable date, an unreco
 | Body is unparseable | `400` with an RFC 9457 problem detail |
 | Batch is empty or exceeds 1000 | `400` |
 
+### Request fields
+
+The complete application payload. Every field is nullable at the API edge — absence is a
+*violation reported by a rule*, never a `400` (see [Status codes](#status-codes) above), which is
+why "Required" below means "a rule reports it if missing" rather than "the parser rejects it".
+
+| Field | Type | Required | Reported by |
+|-------|------|----------|-------------|
+| `applicationId` | string | Optional | — echoed into the report for correlation |
+| `studentInfo.firstName` | string | Required | EDIT-008 |
+| `studentInfo.lastName` | string | Required | EDIT-008 |
+| `studentInfo.ssn` | string, 9 digits, no dashes or spaces | Required | EDIT-002 |
+| `studentInfo.dateOfBirth` | string, ISO-8601 `YYYY-MM-DD` | Required | EDIT-001 |
+| `dependencyStatus` | enum: `DEPENDENT`, `INDEPENDENT` | Required | EDIT-008 — gates EDIT-003 |
+| `maritalStatus` | enum: `SINGLE`, `MARRIED` | Required | EDIT-008 — gates EDIT-007 |
+| `spouseInfo.firstName` | string | Required when `MARRIED` | EDIT-007 |
+| `spouseInfo.lastName` | string | Required when `MARRIED` | EDIT-007 |
+| `spouseInfo.ssn` | string, 9 digits | Required when `MARRIED` | EDIT-007 presence, EDIT-002 format |
+| `household.numberInHousehold` | integer, at least 1 | Required | EDIT-005 |
+| `household.numberInCollege` | integer, 0 or more, not above `numberInHousehold` | Required | EDIT-005 |
+| `income.studentIncome` | number, not negative | Required | EDIT-008 presence, EDIT-004 sign |
+| `income.parentIncome` | number, not negative | Required when `DEPENDENT` | EDIT-003 presence, EDIT-004 sign |
+| `stateOfResidence` | string, two-letter state or territory code | Required | EDIT-006 |
+
+Three input conventions worth knowing:
+
+- **Enums and state codes are case-insensitive**, and surrounding whitespace is stripped.
+  `"married"`, `"MARRIED"`, `"ca"`, and `" CA "` are all accepted — presentation is not a business
+  error.
+- **Unknown properties are ignored** rather than rejected, so a client sending extra fields is not
+  broken by this service.
+- **Zero is an answer, not a gap.** `"studentIncome": 0` passes; omitting the field is a violation.
+  Monetary amounts are `BigDecimal`, so `null` and `0` stay distinguishable.
+
 ### Validate a valid application
 
 ```bash
@@ -117,8 +151,8 @@ curl -X POST http://localhost:8080/api/v1/applications/validate \
   "applicationId": null,
   "overallStatus": "VALID",
   "summary": {
-    "rulesEvaluated": 7,
-    "rulesPassed": 6,
+    "rulesEvaluated": 8,
+    "rulesPassed": 7,
     "rulesFailed": 0,
     "rulesSkipped": 1,
     "violationsBySeverity": {}
@@ -201,7 +235,7 @@ An application can also come back `VALID_WITH_WARNINGS` — accepted, but someth
   "violations": [{
     "ruleId": "EDIT-002",
     "severity": "WARNING",
-    "message": "The student SSN is a valid length but is not a number the SSA issues"
+    "message": "The student SSN is nine digits but falls in a range the SSA does not assign"
   }]
 }
 ```
