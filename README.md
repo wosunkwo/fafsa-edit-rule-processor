@@ -3,7 +3,9 @@
 A service that applies validation rules ("edits") to FAFSA application data and returns a
 structured report of what passed, what failed, and how to fix it.
 
-Design decisions and their reasoning are in [DECISIONS.md](DECISIONS.md).
+- [DECISIONS.md](DECISIONS.md) — design decisions, trade-offs, and assumptions
+- [ADDING_A_RULE.md](ADDING_A_RULE.md) — step-by-step guide to adding a new edit rule
+- [smoke-tests/](smoke-tests/) — script that exercises the live API from a JSON case file
 
 ---
 
@@ -27,6 +29,20 @@ To run a single test class:
 ```bash
 ./mvnw test -Dtest=StudentAgeRuleTest
 ```
+
+### Testing the live API
+
+The JUnit suite proves the code is correct; the helper below proves the *running service* behaves
+correctly over the wire. It needs Python 3 and nothing else.
+
+```bash
+./mvnw spring-boot:run            # terminal 1
+./smoke-tests/run-api-tests.py    # terminal 2
+```
+
+24 cases covering happy paths, boundaries, warnings, failures, malformed input, and batches. It
+exits non-zero on any failure, so it can gate a pipeline. See
+[smoke-tests/README.md](smoke-tests/README.md) for options and how to add cases.
 
 ---
 
@@ -230,6 +246,9 @@ public class MyNewRule implements EditRule {
 Spring discovers it, the engine picks it up, and it appears in `GET /api/v1/rules` automatically.
 Implementations must be **stateless**, **null-tolerant** (any field may be absent), and must not
 depend on other rules' results — see the contract on `EditRule`.
+
+**[ADDING_A_RULE.md](ADDING_A_RULE.md) walks through the whole process**, including conditional
+rules, severity tiers, testing, and rolling a new rule out as a warning before enforcing it.
 
 ---
 

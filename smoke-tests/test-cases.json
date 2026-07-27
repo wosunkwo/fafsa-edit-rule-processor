@@ -1,0 +1,553 @@
+{
+  "$comment": [
+    "Input for run-api-tests.py. Each case is self-describing: a request body and the",
+    "assertions that must hold for the response.",
+    "",
+    "Date placeholders are substituted at run time so age-boundary cases never rot:",
+    "  ${today}          today's date",
+    "  ${today-14y}      exactly 14 years ago (a student turning 14 today)",
+    "  ${today-14y+1d}   one day short of 14",
+    "Supported units: y (years), m (months), d (days). Both + and - are allowed.",
+    "",
+    "Assertion keys (all optional; only the ones present are checked):",
+    "  status              expected HTTP status code",
+    "  overallStatus       VALID | VALID_WITH_WARNINGS | INVALID",
+    "  violationRuleIds    exact multiset of ruleIds in the violations array",
+    "  violationCount      number of violations",
+    "  ruleStatuses        map of ruleId -> PASSED | FAILED | SKIPPED | DISABLED",
+    "  severities          exact multiset of violation severities",
+    "  bodyContains        substring that must appear in the raw response body",
+    "  batchSize           number of reports returned by the batch endpoint",
+    "  batchStatuses       overallStatus of each report, in order"
+  ],
+
+  "cases": [
+    {
+      "name": "happy-path-brief-valid-sample",
+      "description": "The assignment brief's valid application. Must pass cleanly.",
+      "category": "happy",
+      "body": {
+        "applicationId": "HAPPY-001",
+        "studentInfo": {
+          "firstName": "Jane",
+          "lastName": "Smith",
+          "ssn": "123456789",
+          "dateOfBirth": "2003-05-15"
+        },
+        "dependencyStatus": "dependent",
+        "maritalStatus": "single",
+        "household": { "numberInHousehold": 4, "numberInCollege": 1 },
+        "income": { "studentIncome": 5000, "parentIncome": 65000 },
+        "stateOfResidence": "CA"
+      },
+      "expect": {
+        "status": 200,
+        "overallStatus": "VALID",
+        "violationCount": 0,
+        "ruleStatuses": { "EDIT-003": "PASSED", "EDIT-007": "SKIPPED" }
+      }
+    },
+    {
+      "name": "happy-path-married-independent",
+      "description": "An independent married student with complete spouse details.",
+      "category": "happy",
+      "body": {
+        "applicationId": "HAPPY-002",
+        "studentInfo": {
+          "firstName": "Chris",
+          "lastName": "Nguyen",
+          "ssn": "234567891",
+          "dateOfBirth": "1998-03-02"
+        },
+        "dependencyStatus": "independent",
+        "maritalStatus": "married",
+        "spouseInfo": { "firstName": "Sam", "lastName": "Nguyen", "ssn": "345678912" },
+        "household": { "numberInHousehold": 2, "numberInCollege": 2 },
+        "income": { "studentIncome": 42000 },
+        "stateOfResidence": "TX"
+      },
+      "expect": {
+        "status": 200,
+        "overallStatus": "VALID",
+        "violationCount": 0,
+        "ruleStatuses": { "EDIT-003": "SKIPPED", "EDIT-007": "PASSED" }
+      }
+    },
+
+    {
+      "name": "edge-turns-fourteen-today",
+      "description": "Boundary: a student whose 14th birthday is today is eligible.",
+      "category": "edge",
+      "body": {
+        "applicationId": "EDGE-001",
+        "studentInfo": {
+          "firstName": "Robin",
+          "lastName": "Bell",
+          "ssn": "234567891",
+          "dateOfBirth": "${today-14y}"
+        },
+        "dependencyStatus": "independent",
+        "maritalStatus": "single",
+        "household": { "numberInHousehold": 3, "numberInCollege": 1 },
+        "income": { "studentIncome": 0 },
+        "stateOfResidence": "NY"
+      },
+      "expect": {
+        "status": 200,
+        "overallStatus": "VALID",
+        "violationCount": 0
+      }
+    },
+    {
+      "name": "edge-one-day-short-of-fourteen",
+      "description": "Boundary: one day younger than 14 must be rejected.",
+      "category": "edge",
+      "body": {
+        "applicationId": "EDGE-002",
+        "studentInfo": {
+          "firstName": "Robin",
+          "lastName": "Bell",
+          "ssn": "234567891",
+          "dateOfBirth": "${today-14y+1d}"
+        },
+        "dependencyStatus": "independent",
+        "maritalStatus": "single",
+        "household": { "numberInHousehold": 3, "numberInCollege": 1 },
+        "income": { "studentIncome": 0 },
+        "stateOfResidence": "NY"
+      },
+      "expect": {
+        "status": 200,
+        "overallStatus": "INVALID",
+        "violationRuleIds": ["EDIT-001"]
+      }
+    },
+    {
+      "name": "edge-everyone-in-household-in-college",
+      "description": "Boundary: numberInCollege equal to numberInHousehold is allowed.",
+      "category": "edge",
+      "body": {
+        "applicationId": "EDGE-003",
+        "studentInfo": {
+          "firstName": "Ada",
+          "lastName": "Cole",
+          "ssn": "234567891",
+          "dateOfBirth": "2000-06-01"
+        },
+        "dependencyStatus": "independent",
+        "maritalStatus": "single",
+        "household": { "numberInHousehold": 3, "numberInCollege": 3 },
+        "income": { "studentIncome": 1000 },
+        "stateOfResidence": "IL"
+      },
+      "expect": { "status": 200, "overallStatus": "VALID", "violationCount": 0 }
+    },
+    {
+      "name": "edge-lowercase-state-and-enums",
+      "description": "Casing and whitespace are presentation, not business errors.",
+      "category": "edge",
+      "body": {
+        "applicationId": "EDGE-004",
+        "studentInfo": {
+          "firstName": "Ada",
+          "lastName": "Cole",
+          "ssn": "234567891",
+          "dateOfBirth": "2000-06-01"
+        },
+        "dependencyStatus": "INDEPENDENT",
+        "maritalStatus": "Single",
+        "household": { "numberInHousehold": 1, "numberInCollege": 1 },
+        "income": { "studentIncome": 1000 },
+        "stateOfResidence": " ca "
+      },
+      "expect": { "status": 200, "overallStatus": "VALID", "violationCount": 0 }
+    },
+    {
+      "name": "edge-us-territory-is-valid",
+      "description": "Territory residents are eligible for federal aid, so PR must pass.",
+      "category": "edge",
+      "body": {
+        "applicationId": "EDGE-005",
+        "studentInfo": {
+          "firstName": "Luis",
+          "lastName": "Rivera",
+          "ssn": "234567891",
+          "dateOfBirth": "2001-09-09"
+        },
+        "dependencyStatus": "independent",
+        "maritalStatus": "single",
+        "household": { "numberInHousehold": 2, "numberInCollege": 1 },
+        "income": { "studentIncome": 12000 },
+        "stateOfResidence": "PR"
+      },
+      "expect": { "status": 200, "overallStatus": "VALID", "violationCount": 0 }
+    },
+    {
+      "name": "edge-zero-income-is-legitimate",
+      "description": "Zero is a real income for an independent student and must not be flagged.",
+      "category": "edge",
+      "body": {
+        "applicationId": "EDGE-006",
+        "studentInfo": {
+          "firstName": "Ada",
+          "lastName": "Cole",
+          "ssn": "234567891",
+          "dateOfBirth": "2000-06-01"
+        },
+        "dependencyStatus": "independent",
+        "maritalStatus": "single",
+        "household": { "numberInHousehold": 1, "numberInCollege": 1 },
+        "income": { "studentIncome": 0 },
+        "stateOfResidence": "OH"
+      },
+      "expect": { "status": 200, "overallStatus": "VALID", "violationCount": 0 }
+    },
+
+    {
+      "name": "warning-placeholder-ssn",
+      "description": "Nine digits the SSA never issues: accepted, but flagged for review.",
+      "category": "warning",
+      "body": {
+        "applicationId": "WARN-001",
+        "studentInfo": {
+          "firstName": "Pat",
+          "lastName": "Fields",
+          "ssn": "000000000",
+          "dateOfBirth": "2000-01-01"
+        },
+        "dependencyStatus": "independent",
+        "maritalStatus": "single",
+        "household": { "numberInHousehold": 1, "numberInCollege": 1 },
+        "income": { "studentIncome": 100 },
+        "stateOfResidence": "CA"
+      },
+      "expect": {
+        "status": 200,
+        "overallStatus": "VALID_WITH_WARNINGS",
+        "violationRuleIds": ["EDIT-002"],
+        "severities": ["WARNING"]
+      }
+    },
+    {
+      "name": "warning-dependent-with-zero-parent-income",
+      "description": "Legitimate but uncommon; warns rather than blocks.",
+      "category": "warning",
+      "body": {
+        "applicationId": "WARN-002",
+        "studentInfo": {
+          "firstName": "Kim",
+          "lastName": "Alvarez",
+          "ssn": "234567891",
+          "dateOfBirth": "2004-04-04"
+        },
+        "dependencyStatus": "dependent",
+        "maritalStatus": "single",
+        "household": { "numberInHousehold": 4, "numberInCollege": 1 },
+        "income": { "studentIncome": 2000, "parentIncome": 0 },
+        "stateOfResidence": "WA"
+      },
+      "expect": {
+        "status": 200,
+        "overallStatus": "VALID_WITH_WARNINGS",
+        "violationRuleIds": ["EDIT-003"],
+        "severities": ["WARNING"]
+      }
+    },
+    {
+      "name": "warning-implausibly-old-applicant",
+      "description": "Over 120 is legal but almost certainly a typo: flag, do not reject.",
+      "category": "warning",
+      "body": {
+        "applicationId": "WARN-003",
+        "studentInfo": {
+          "firstName": "Elder",
+          "lastName": "Stone",
+          "ssn": "234567891",
+          "dateOfBirth": "1890-01-01"
+        },
+        "dependencyStatus": "independent",
+        "maritalStatus": "single",
+        "household": { "numberInHousehold": 1, "numberInCollege": 1 },
+        "income": { "studentIncome": 0 },
+        "stateOfResidence": "ME"
+      },
+      "expect": {
+        "status": 200,
+        "overallStatus": "VALID_WITH_WARNINGS",
+        "violationRuleIds": ["EDIT-001"],
+        "severities": ["WARNING"]
+      }
+    },
+
+    {
+      "name": "failure-brief-invalid-sample",
+      "description": "The brief's invalid application. Must report all seven edits at once.",
+      "category": "failure",
+      "body": {
+        "applicationId": "FAIL-001",
+        "studentInfo": {
+          "firstName": "John",
+          "lastName": "Doe",
+          "ssn": "invalid",
+          "dateOfBirth": "2015-01-01"
+        },
+        "dependencyStatus": "dependent",
+        "maritalStatus": "married",
+        "household": { "numberInHousehold": 2, "numberInCollege": 5 },
+        "income": { "studentIncome": -1000 },
+        "stateOfResidence": "XX"
+      },
+      "expect": {
+        "status": 200,
+        "overallStatus": "INVALID",
+        "violationRuleIds": [
+          "EDIT-001", "EDIT-002", "EDIT-003", "EDIT-004",
+          "EDIT-005", "EDIT-006", "EDIT-007"
+        ]
+      }
+    },
+    {
+      "name": "failure-both-incomes-negative",
+      "description": "One rule reports every offending field, not just the first.",
+      "category": "failure",
+      "body": {
+        "applicationId": "FAIL-002",
+        "studentInfo": {
+          "firstName": "Dana",
+          "lastName": "Price",
+          "ssn": "234567891",
+          "dateOfBirth": "2004-02-02"
+        },
+        "dependencyStatus": "dependent",
+        "maritalStatus": "single",
+        "household": { "numberInHousehold": 4, "numberInCollege": 2 },
+        "income": { "studentIncome": -500, "parentIncome": -25000 },
+        "stateOfResidence": "GA"
+      },
+      "expect": {
+        "status": 200,
+        "overallStatus": "INVALID",
+        "violationRuleIds": ["EDIT-004", "EDIT-004"]
+      }
+    },
+    {
+      "name": "failure-married-without-spouse",
+      "description": "A married student must identify their spouse.",
+      "category": "failure",
+      "body": {
+        "applicationId": "FAIL-003",
+        "studentInfo": {
+          "firstName": "Alex",
+          "lastName": "Reed",
+          "ssn": "234567891",
+          "dateOfBirth": "1999-11-11"
+        },
+        "dependencyStatus": "independent",
+        "maritalStatus": "married",
+        "household": { "numberInHousehold": 2, "numberInCollege": 1 },
+        "income": { "studentIncome": 30000 },
+        "stateOfResidence": "FL"
+      },
+      "expect": {
+        "status": 200,
+        "overallStatus": "INVALID",
+        "violationRuleIds": ["EDIT-007"]
+      }
+    },
+    {
+      "name": "failure-spouse-missing-every-detail",
+      "description": "A present but empty spouse block reports each missing field separately.",
+      "category": "failure",
+      "body": {
+        "applicationId": "FAIL-004",
+        "studentInfo": {
+          "firstName": "Alex",
+          "lastName": "Reed",
+          "ssn": "234567891",
+          "dateOfBirth": "1999-11-11"
+        },
+        "dependencyStatus": "independent",
+        "maritalStatus": "married",
+        "spouseInfo": { "firstName": null, "lastName": "  ", "ssn": null },
+        "household": { "numberInHousehold": 2, "numberInCollege": 1 },
+        "income": { "studentIncome": 30000 },
+        "stateOfResidence": "FL"
+      },
+      "expect": {
+        "status": 200,
+        "overallStatus": "INVALID",
+        "violationRuleIds": ["EDIT-007", "EDIT-007", "EDIT-007"]
+      }
+    },
+    {
+      "name": "failure-college-exceeds-household",
+      "description": "More people in college than in the household is impossible.",
+      "category": "failure",
+      "body": {
+        "applicationId": "FAIL-005",
+        "studentInfo": {
+          "firstName": "Sky",
+          "lastName": "Lane",
+          "ssn": "234567891",
+          "dateOfBirth": "2002-07-07"
+        },
+        "dependencyStatus": "independent",
+        "maritalStatus": "single",
+        "household": { "numberInHousehold": 2, "numberInCollege": 6 },
+        "income": { "studentIncome": 8000 },
+        "stateOfResidence": "CO"
+      },
+      "expect": {
+        "status": 200,
+        "overallStatus": "INVALID",
+        "violationRuleIds": ["EDIT-005"]
+      }
+    },
+    {
+      "name": "failure-spouse-ssn-malformed",
+      "description": "EDIT-002 judges a supplied spouse SSN; EDIT-007 is satisfied it is present.",
+      "category": "failure",
+      "body": {
+        "applicationId": "FAIL-006",
+        "studentInfo": {
+          "firstName": "Jo",
+          "lastName": "Park",
+          "ssn": "234567891",
+          "dateOfBirth": "1997-05-05"
+        },
+        "dependencyStatus": "independent",
+        "maritalStatus": "married",
+        "spouseInfo": { "firstName": "Lee", "lastName": "Park", "ssn": "12-34-567" },
+        "household": { "numberInHousehold": 2, "numberInCollege": 1 },
+        "income": { "studentIncome": 51000 },
+        "stateOfResidence": "OR"
+      },
+      "expect": {
+        "status": 200,
+        "overallStatus": "INVALID",
+        "violationRuleIds": ["EDIT-002"],
+        "ruleStatuses": { "EDIT-007": "PASSED" }
+      }
+    },
+    {
+      "name": "failure-completely-empty-application",
+      "description": "Missing business data is a finding, not a parse error.",
+      "category": "failure",
+      "body": {},
+      "expect": { "status": 200, "overallStatus": "INVALID" }
+    },
+    {
+      "name": "failure-negative-household-counts",
+      "description": "Each count is validated before the comparison is attempted.",
+      "category": "failure",
+      "body": {
+        "applicationId": "FAIL-007",
+        "studentInfo": {
+          "firstName": "Sky",
+          "lastName": "Lane",
+          "ssn": "234567891",
+          "dateOfBirth": "2002-07-07"
+        },
+        "dependencyStatus": "independent",
+        "maritalStatus": "single",
+        "household": { "numberInHousehold": 0, "numberInCollege": -1 },
+        "income": { "studentIncome": 8000 },
+        "stateOfResidence": "CO"
+      },
+      "expect": {
+        "status": 200,
+        "overallStatus": "INVALID",
+        "violationRuleIds": ["EDIT-005", "EDIT-005"]
+      }
+    },
+
+    {
+      "name": "malformed-json-is-rejected",
+      "description": "Unreadable input is a 400, unlike a merely invalid application.",
+      "category": "malformed",
+      "rawBody": "{ this is not json",
+      "expect": {
+        "status": 400,
+        "bodyContains": "Malformed request body"
+      }
+    },
+    {
+      "name": "malformed-unknown-enum-value",
+      "description": "An unrecognised enum constant cannot be interpreted, so it is a 400.",
+      "category": "malformed",
+      "rawBody": "{\"dependencyStatus\": \"somewhat-dependent\"}",
+      "expect": { "status": 400, "bodyContains": "Malformed request body" }
+    },
+    {
+      "name": "malformed-unparseable-date",
+      "description": "Dates must be ISO-8601; DD-MM-YYYY is not readable.",
+      "category": "malformed",
+      "rawBody": "{\"studentInfo\": {\"dateOfBirth\": \"15-05-2003\"}}",
+      "expect": { "status": 400 }
+    },
+
+    {
+      "name": "batch-mixed-outcomes",
+      "description": "One call, one report per application, in request order.",
+      "category": "batch",
+      "endpoint": "batch",
+      "body": [
+        {
+          "applicationId": "BATCH-1",
+          "studentInfo": {
+            "firstName": "Jane",
+            "lastName": "Smith",
+            "ssn": "123456789",
+            "dateOfBirth": "2003-05-15"
+          },
+          "dependencyStatus": "dependent",
+          "maritalStatus": "single",
+          "household": { "numberInHousehold": 4, "numberInCollege": 1 },
+          "income": { "studentIncome": 5000, "parentIncome": 65000 },
+          "stateOfResidence": "CA"
+        },
+        {
+          "applicationId": "BATCH-2",
+          "studentInfo": {
+            "firstName": "Pat",
+            "lastName": "Fields",
+            "ssn": "000000000",
+            "dateOfBirth": "2000-01-01"
+          },
+          "dependencyStatus": "independent",
+          "maritalStatus": "single",
+          "household": { "numberInHousehold": 1, "numberInCollege": 1 },
+          "income": { "studentIncome": 100 },
+          "stateOfResidence": "PR"
+        },
+        {
+          "applicationId": "BATCH-3",
+          "studentInfo": {
+            "firstName": "John",
+            "lastName": "Doe",
+            "ssn": "invalid",
+            "dateOfBirth": "2015-01-01"
+          },
+          "dependencyStatus": "dependent",
+          "maritalStatus": "married",
+          "household": { "numberInHousehold": 2, "numberInCollege": 5 },
+          "income": { "studentIncome": -1000 },
+          "stateOfResidence": "XX"
+        }
+      ],
+      "expect": {
+        "status": 200,
+        "batchSize": 3,
+        "batchStatuses": ["VALID", "VALID_WITH_WARNINGS", "INVALID"]
+      }
+    },
+    {
+      "name": "batch-empty-is-rejected",
+      "description": "An empty batch is a malformed request, not a zero-length result.",
+      "category": "batch",
+      "endpoint": "batch",
+      "body": [],
+      "expect": { "status": 400 }
+    }
+  ]
+}

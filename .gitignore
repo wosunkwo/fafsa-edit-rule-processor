@@ -11,3 +11,7 @@ target/
 
 # OS
 .DS_Store
+
+# Python (smoke-tests helper)
+__pycache__/
+*.pyc
